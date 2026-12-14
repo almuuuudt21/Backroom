@@ -1,0 +1,2526 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Backrooms: Nivel Violeta (360° Interactivo)</title>
+  <!-- Tailwind CSS para diseño responsivo y controles limpios -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js desde CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- GSAP desde CDN para animaciones fluidas de entidad, atmósfera y jumpscares -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <!-- Fuentes estilo retro-terminal y lectura clara -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b0414;
+      font-family: 'Inter', sans-serif;
+      color: #f3e8ff;
+    }
+
+    .font-mono-tech {
+      font-family: 'Share Tech Mono', monospace;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Efecto sutil de líneas CRT / VHS en pantalla */
+    .vhs-scanlines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      background: linear-gradient(
+        rgba(18, 16, 16, 0) 50%, 
+        rgba(15, 4, 28, 0.22) 50%
+      );
+      background-size: 100% 4px;
+      box-shadow: inset 0 0 90px rgba(7, 1, 16, 0.85);
+    }
+
+    /* Viñeta roja de alerta / persecución */
+    #danger-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 6;
+      opacity: 0;
+      background: radial-gradient(circle at center, rgba(185, 28, 28, 0.1) 36%, rgba(127, 29, 29, 0.72) 100%);
+      box-shadow: inset 0 0 120px rgba(220, 38, 38, 0.9);
+      mix-blend-mode: screen;
+    }
+
+    /* Capa de Jumpscare (flash estroboscópico + silueta esquelética en primer plano) */
+    #jumpscare-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 45;
+      opacity: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(220, 38, 38, 0.45) 0%, rgba(10, 0, 2, 0.96) 78%);
+    }
+
+    /* Retícula central dinámica */
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 12px;
+      height: 12px;
+      transform: translate(-50%, -50%);
+      border-radius: 9999px;
+      border: 2px solid rgba(233, 213, 255, 0.65);
+      background-color: rgba(192, 132, 252, 0.25);
+      pointer-events: none;
+      z-index: 15;
+      transition: all 0.18s ease-out;
+    }
+
+    #crosshair.active {
+      width: 28px;
+      height: 28px;
+      border-color: #e879f9;
+      background-color: rgba(217, 70, 239, 0.25);
+      box-shadow: 0 0 16px #d946ef, inset 0 0 8px #f0abfc;
+    }
+
+    /* Botones táctiles en móvil */
+    .dpad-btn {
+      background: rgba(59, 7, 100, 0.45);
+      border: 1.5px solid rgba(216, 180, 254, 0.45);
+      backdrop-filter: blur(6px);
+      color: #f3e8ff;
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.08s ease, background-color 0.12s ease;
+    }
+
+    .dpad-btn:active, .dpad-btn.pressed {
+      background: rgba(168, 85, 247, 0.75);
+      border-color: #f5d0fe;
+      transform: scale(0.93);
+      box-shadow: 0 0 15px rgba(192, 132, 252, 0.6);
+    }
+
+    /* Scrollbar personalizado para modal */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(30, 10, 50, 0.5);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(168, 85, 247, 0.6);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Lienzo 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- Efecto visual atmosférico VHS/CRT -->
+  <div class="vhs-scanlines"></div>
+
+  <!-- Viñeta roja cuando la entidad te ve -->
+  <div id="danger-vignette"></div>
+
+  <!-- Capa de Jumpscare -->
+  <div id="jumpscare-overlay" class="hidden">
+    <svg id="jumpscare-skull" viewBox="0 0 300 420" class="w-72 sm:w-96 h-auto drop-shadow-[0_0_45px_rgba(255,30,60,0.95)]">
+      <!-- Cráneo alargado esquelético -->
+      <path d="M150 18 C82 18 52 78 58 158 C62 212 88 246 96 292 L106 378 L194 378 L204 292 C212 246 238 212 242 158 C248 78 218 18 150 18 Z" fill="#e9d8fd" stroke="#450a0a" stroke-width="6"/>
+      <!-- Fisuras óseas -->
+      <path d="M118 32 L134 74 L122 104 M186 48 L168 88" stroke="#1f0510" stroke-width="3.5" fill="none"/>
+      <!-- Cuencas oculares profundas -->
+      <ellipse cx="112" cy="154" rx="26" ry="36" fill="#090105"/>
+      <ellipse cx="188" cy="154" rx="26" ry="36" fill="#090105"/>
+      <!-- Pupilas brillantes carmesí -->
+      <circle cx="112" cy="156" r="7" fill="#ff1e42"/>
+      <circle cx="188" cy="156" r="7" fill="#ff1e42"/>
+      <!-- Cavidad nasal estrecha -->
+      <path d="M150 198 L138 234 L150 228 L162 234 Z" fill="#090105"/>
+      <!-- Mandíbula desencajada con dientes alargados -->
+      <rect x="114" y="274" width="72" height="92" rx="10" fill="#090105"/>
+      <path d="M122 274 L122 308 M136 274 L136 314 M150 274 L150 316 M164 274 L164 314 M178 274 L178 308" stroke="#f3e8ff" stroke-width="4.5"/>
+      <path d="M122 366 L122 334 M136 366 L136 328 M150 366 L150 326 M164 366 L164 328 M178 366 L178 334" stroke="#f3e8ff" stroke-width="4.5"/>
+    </svg>
+  </div>
+
+  <!-- Retícula de apuntado -->
+  <div id="crosshair" class="hidden"></div>
+
+  <!-- HUD Superior (Visible durante la exploración) -->
+  <div id="hud" class="hidden fixed top-0 left-0 right-0 z-20 p-3 sm:p-5 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+    <!-- Datos de Nivel y Progreso -->
+    <div id="hud-card" class="bg-[#18072b]/80 border border-purple-400/30 backdrop-blur-md rounded-2xl px-4 py-2.5 shadow-lg shadow-purple-950/60 pointer-events-auto transition-colors duration-300">
+      <div class="flex items-center gap-2">
+        <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-fuchsia-400 animate-pulse"></span>
+        <span id="sector-label" class="font-mono-tech text-xs sm:text-sm tracking-widest text-purple-300 uppercase">NIVEL 0-V // SECTOR VIOLETA</span>
+      </div>
+      <div class="mt-1 flex items-center gap-3">
+        <p class="text-xs sm:text-sm font-semibold text-purple-100">
+          Anomalías: <span id="discovered-count" class="text-fuchsia-300 font-mono-tech text-base">0</span> / <span id="total-count" class="font-mono-tech">6</span>
+        </p>
+        <span id="control-mode-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-purple-900/80 border border-purple-500/40 text-purple-200 font-mono-tech">
+          PC
+        </span>
+      </div>
+      <div id="alert-banner" class="hidden mt-1.5 pt-1.5 border-t border-red-500/40 flex items-center gap-1.5 text-[11px] font-mono-tech text-red-300 tracking-wider">
+        <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+        <span>ENTIDAD DETECTADA • ¡NO DEJES DE MOVERTE!</span>
+      </div>
+    </div>
+
+    <!-- Controles rápidos: Audio, Giroscopio y Ayuda -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btn-gyro" title="Activar/Desactivar Giroscopio" class="hidden bg-[#18072b]/85 hover:bg-purple-900/80 active:scale-95 border border-purple-400/40 backdrop-blur-md rounded-xl px-3 py-2.5 text-xs sm:text-sm font-medium text-purple-100 flex items-center gap-1.5 shadow-lg transition">
+        <svg class="w-4 h-4 text-fuchsia-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+        </svg>
+        <span id="gyro-label">Giroscopio: OFF</span>
+      </button>
+
+      <button id="btn-audio" title="Zumbido fluorescente" class="bg-[#18072b]/85 hover:bg-purple-900/80 active:scale-95 border border-purple-400/40 backdrop-blur-md rounded-xl px-3 py-2.5 text-xs sm:text-sm font-medium text-purple-100 flex items-center gap-1.5 shadow-lg transition">
+        <svg id="icon-audio-off" class="w-4 h-4 text-purple-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+        </svg>
+        <svg id="icon-audio-on" class="hidden w-4 h-4 text-fuchsia-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+        </svg>
+        <span id="audio-label" class="hidden sm:inline">Sonido: OFF</span>
+      </button>
+
+      <button id="btn-help" title="Controles e Instrucciones" class="bg-[#18072b]/85 hover:bg-purple-900/80 active:scale-95 border border-purple-400/40 backdrop-blur-md rounded-xl p-2.5 text-purple-200 shadow-lg transition">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Aviso flotante al apuntar a una anomalía -->
+  <div id="interact-prompt" class="hidden fixed bottom-36 sm:bottom-24 left-1/2 -translate-x-1/2 z-20 pointer-events-auto">
+    <button id="btn-interact-action" class="bg-[#240942]/90 hover:bg-fuchsia-900/90 border-2 border-fuchsia-400/80 text-white px-5 py-2.5 rounded-2xl shadow-[0_0_25px_rgba(217,70,239,0.55)] flex items-center gap-2.5 transition transform active:scale-95">
+      <span class="w-2.5 h-2.5 rounded-full bg-fuchsia-300 animate-ping"></span>
+      <span id="interact-prompt-text" class="font-mono-tech text-sm sm:text-base tracking-wide font-semibold">
+        [CLIC / E] Inspeccionar anomalía
+      </span>
+    </button>
+  </div>
+
+  <!-- Aviso sutil para bloquear ratón en PC -->
+  <div id="pointer-lock-hint" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-10 pointer-events-none bg-[#160628]/75 border border-purple-400/25 backdrop-blur-sm px-4 py-1.5 rounded-full text-xs text-purple-200/85 text-center">
+    Haz clic en la pantalla para fijar la vista 360° • Flechas / WASD para caminar
+  </div>
+
+  <!-- Controles táctiles para Móvil / Tablet -->
+  <div id="mobile-controls" class="hidden fixed bottom-5 left-5 right-5 z-20 flex items-end justify-between pointer-events-none">
+    <!-- Cruceta direccional (Izquierda) -->
+    <div class="grid grid-cols-3 gap-1.5 w-36 h-36 pointer-events-auto">
+      <div></div>
+      <button id="touch-up" class="dpad-btn" aria-label="Avanzar">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
+      </button>
+      <div></div>
+
+      <button id="touch-left" class="dpad-btn" aria-label="Izquierda">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+      </button>
+      <div class="rounded-xl bg-purple-950/30 border border-purple-500/20 flex items-center justify-center">
+        <div class="w-2 h-2 rounded-full bg-purple-400/40"></div>
+      </div>
+      <button id="touch-right" class="dpad-btn" aria-label="Derecha">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+      </button>
+
+      <div></div>
+      <button id="touch-down" class="dpad-btn" aria-label="Retroceder">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+      </button>
+      <div></div>
+    </div>
+
+    <!-- Indicador de cámara móvil (Derecha) -->
+    <div class="pointer-events-none text-right max-w-[155px] bg-[#18072b]/70 border border-purple-400/25 backdrop-blur-sm p-2.5 rounded-xl">
+      <p class="text-[11px] text-purple-200 leading-tight">
+        Mueve el teléfono para mirar en <span class="text-fuchsia-300 font-semibold">360°</span> o desliza el dedo.
+      </p>
+    </div>
+  </div>
+
+  <!-- Modal / Cartel de Información de Anomalía -->
+  <div id="info-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="w-full max-w-lg bg-[#140524] border-2 border-purple-400/50 rounded-2xl shadow-[0_0_50px_rgba(168,85,247,0.45)] overflow-hidden transform transition-all">
+      <!-- Barra superior estilo terminal VHS -->
+      <div class="bg-gradient-to-r from-purple-950 via-fuchsia-950 to-purple-950 px-5 py-3 border-b border-purple-400/30 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 text-xs font-mono-tech bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-300 rounded">
+            ARCHIVO CLASIFICADO
+          </span>
+          <span id="modal-code" class="font-mono-tech text-xs text-purple-300">OBJ-001</span>
+        </div>
+        <button id="btn-close-modal-x" class="text-purple-300 hover:text-white p-1 rounded-lg transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Contenido narrativo -->
+      <div class="p-5 sm:p-6 max-h-[70vh] overflow-y-auto custom-scroll">
+        <div class="flex items-center gap-3 mb-3">
+          <div id="modal-icon" class="w-11 h-11 rounded-xl bg-purple-900/60 border border-fuchsia-400/40 flex items-center justify-center text-2xl shrink-0">
+            📼
+          </div>
+          <div>
+            <h2 id="modal-title" class="text-lg sm:text-xl font-bold text-white leading-snug">Título de la Anomalía</h2>
+            <p id="modal-location" class="font-mono-tech text-xs text-fuchsia-300/90">SECTOR DESCONOCIDO</p>
+          </div>
+        </div>
+
+        <div class="my-4 p-4 rounded-xl bg-[#0d0318]/90 border border-purple-500/25 text-purple-100/95 text-sm sm:text-base leading-relaxed space-y-3" id="modal-description">
+          <!-- Descripción inyectada dinámicamente -->
+        </div>
+
+        <div class="flex items-center justify-between text-xs font-mono-tech text-purple-300/75 pt-1">
+          <span>ESTADO: REGISTRADO EN BITÁCORA</span>
+          <span id="modal-progress-tag">1 / 6</span>
+        </div>
+      </div>
+
+      <!-- Pie con botón cerrar -->
+      <div class="px-5 py-3.5 bg-[#0e031a] border-t border-purple-400/25 flex justify-end">
+        <button id="btn-close-modal" class="w-full sm:w-auto bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white font-semibold px-6 py-2.5 rounded-xl shadow-lg shadow-purple-900/50 transition active:scale-95">
+          Continuar explorando
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pantalla de Captura tras Jumpscare Final -->
+  <div id="caught-screen" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#170205]/92 backdrop-blur-md">
+    <div id="caught-card" class="w-full max-w-md bg-[#140206] border-2 border-red-500/75 rounded-3xl p-6 sm:p-8 shadow-[0_0_80px_rgba(220,38,38,0.7)] text-center">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-950/90 border border-red-500/50 text-red-300 font-mono-tech text-xs mb-4">
+        <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+        SEÑAL INTERRUMPIDA • ENTIDAD HOSTIL
+      </div>
+      <h2 class="text-2xl sm:text-3xl font-bold text-red-100 tracking-tight mb-2">
+        TE HA ATRAPADO
+      </h2>
+      <p id="caught-reason" class="text-red-200/85 text-sm sm:text-base mb-6">
+        La criatura esquelética descendió desde la oscuridad del techo antes de que pudieras escapar.
+      </p>
+      <div class="bg-red-950/50 border border-red-500/30 rounded-2xl p-3 mb-6 font-mono-tech text-xs text-red-200">
+        ANOMALÍAS REGISTRADAS: <span id="caught-score" class="text-white font-bold">0 / 6</span>
+      </div>
+      <button id="btn-restart" class="w-full px-6 py-3.5 rounded-2xl bg-gradient-to-r from-red-700 via-rose-600 to-red-700 hover:from-red-600 hover:to-rose-500 text-white font-bold text-base shadow-[0_0_30px_rgba(225,29,72,0.55)] transition transform active:scale-95">
+        REINTENTAR EXPEDICIÓN
+      </button>
+    </div>
+  </div>
+
+  <!-- Pantalla de Inicio / Bienvenida -->
+  <div id="start-screen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#090212]/90 backdrop-blur-md">
+    <div class="w-full max-w-xl bg-[#150626]/95 border border-purple-400/40 rounded-3xl p-6 sm:p-8 shadow-[0_0_60px_rgba(147,51,234,0.35)] text-center relative overflow-hidden">
+      <!-- Brillo decorativo superior -->
+      <div class="absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-40 bg-fuchsia-600/25 blur-3xl pointer-events-none"></div>
+
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-900/60 border border-purple-400/30 text-fuchsia-300 font-mono-tech text-xs mb-4">
+        <span class="w-2 h-2 rounded-full bg-fuchsia-400 animate-ping"></span>
+        SEÑAL RECUPERADA • ENTIDAD ESPACIAL 360°
+      </div>
+
+      <h1 class="text-2xl sm:text-4xl font-bold tracking-tight text-white mb-2">
+        BACKROOMS: <span class="text-transparent bg-clip-text bg-gradient-to-r from-purple-300 via-fuchsia-400 to-violet-300">NIVEL VIOLETA</span>
+      </h1>
+      <p class="text-purple-200/85 text-sm sm:text-base max-w-md mx-auto mb-6">
+        Explora el laberinto violeta y descubre las <strong class="text-fuchsia-300">6 anomalías</strong>. Cuidado: una entidad esquelética gigante se arrastra por los pasillos, <strong class="text-red-300">trepa al techo si la miras</strong> y acecha en las esquinas.
+      </p>
+
+      <!-- Tarjetas de controles PC y Móvil -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left mb-6">
+        <div class="bg-[#0e031a]/90 border border-purple-500/30 rounded-2xl p-4">
+          <div class="flex items-center gap-2 text-fuchsia-300 font-semibold text-sm mb-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+            Ordenador (PC)
+          </div>
+          <ul class="text-xs text-purple-200/85 space-y-1">
+            <li>• <strong>Ratón:</strong> Girar cámara en 360°</li>
+            <li>• <strong>Flechas / WASD:</strong> Desplazarse</li>
+            <li>• <strong>Clic o Tecla E:</strong> Leer carteles</li>
+          </ul>
+        </div>
+
+        <div class="bg-[#0e031a]/90 border border-purple-500/30 rounded-2xl p-4">
+          <div class="flex items-center gap-2 text-fuchsia-300 font-semibold text-sm mb-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+            Dispositivo Móvil
+          </div>
+          <ul class="text-xs text-purple-200/85 space-y-1">
+            <li>• <strong>Movimiento cámara:</strong> Giroscopio 360°</li>
+            <li>• <strong>Cruceta táctil:</strong> Caminar por el laberinto</li>
+            <li>• <strong>Tocar objeto:</strong> Abrir información</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Opción sonido inicial -->
+      <label class="inline-flex items-center justify-center gap-2.5 mb-6 cursor-pointer text-xs sm:text-sm text-purple-200">
+        <input id="start-audio-checkbox" type="checkbox" checked class="w-4 h-4 accent-fuchsia-500 rounded cursor-pointer">
+        <span>Activar atmósfera sonora tétrica y zumbido fluorescente</span>
+      </label>
+
+      <div>
+        <button id="btn-start" class="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-violet-600 hover:from-purple-500 hover:to-fuchsia-500 text-white font-bold text-base sm:text-lg shadow-[0_0_30px_rgba(192,38,211,0.5)] transition transform hover:scale-[1.02] active:scale-95">
+          ENTRAR AL LABERINTO 360°
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * BACKROOMS: NIVEL VIOLETA (3D / 360° INTERACTIVO)
+     * Todo contenido en un solo archivo con texturas procedurales,
+     * audio sintetizado Web Audio API, soporte giroscopio móvil y control PC.
+     */
+
+    // ==========================================
+    // 1. DATOS DE ANOMALÍAS INTERACTIVAS (CARTELES)
+    // ==========================================
+    const ANOMALIES_DATA = [
+      {
+        id: 'vhs-tape',
+        code: 'ANOMALÍA #01',
+        title: 'Cinta VHS "SIN SEÑAL"',
+        location: 'PASILLO NOROESTE • COORD [2, 2]',
+        icon: '📼',
+        gridX: 2,
+        gridZ: 2,
+        color: 0xe879f9,
+        description: [
+          'Una cinta magnética suspendida a un metro del suelo. Su carcasa de plástico translúcido vibra suavemente emitiendo un campo estático color magenta.',
+          'Al acercar el oído se escucha el murmullo distante de un televisor encendido en una habitación vacía. La etiqueta escrita a mano solo dice: "NO REBOBINAR".'
+        ]
+      },
+      {
+        id: 'payphone',
+        code: 'ANOMALÍA #02',
+        title: 'Teléfono Público Desconectado',
+        location: 'INTERSECCIÓN CENTRAL • COORD [6, 3]',
+        icon: '☎️',
+        gridX: 6,
+        gridZ: 3,
+        color: 0xc084fc,
+        description: [
+          'Un terminal telefónico de finales de los años noventa anclado en mitad de la nada. El cable del auricular está cortado, pero el aparato emite un tono de llamada constante.',
+          'Quienes afirman haber descolgado el auricular reportan escuchar su propia respiración con tres segundos de retraso.'
+        ]
+      },
+      {
+        id: 'retro-pc',
+        code: 'ANOMALÍA #03',
+        title: 'Terminal CRT Fosforescente',
+        location: 'SALA DE SERVIDORES • COORD [10, 2]',
+        icon: '🖥️',
+        gridX: 10,
+        gridZ: 2,
+        color: 0xa855f7,
+        description: [
+          'Un antiguo monitor de tubo de rayos catódicos encendido sin ninguna fuente de alimentación visible. Su pantalla baña la moqueta en un resplandor ultravioleta.',
+          'En la pantalla parpadea un cursor infinito junto a un registro: "USUARIO DETECTADO EN NIVEL 0-V. TIEMPO TRANSCURRIDO: ERROR DE DESBORDAMIENTO".'
+        ]
+      },
+      {
+        id: 'frozen-clock',
+        code: 'ANOMALÍA #04',
+        title: 'Reloj de Pared Detenido',
+        location: 'GALERÍA SUR • COORD [3, 8]',
+        icon: '🕰️',
+        gridX: 3,
+        gridZ: 8,
+        color: 0xf472b6,
+        description: [
+          'Un reloj analógico cuyas manecillas permanecen inmóviles marcando las 03:33. Sin embargo, el segundero produce un fuerte "tic-tac" que resuena en todo el pasillo.',
+          'Las mediciones cronológicas confirman que en este sector el tiempo no avanza linealmente: siempre es madrugada.'
+        ]
+      },
+      {
+        id: 'void-mirror',
+        code: 'ANOMALÍA #05',
+        title: 'Monolito Espejo Distorsionado',
+        location: 'CÁMARA DEL ECO • COORD [7, 7]',
+        icon: '🪞',
+        gridX: 7,
+        gridZ: 7,
+        color: 0x818cf8,
+        description: [
+          'Una superficie cristalina flotante que refleja los pasillos morados con un ligero desfase espacial.',
+          'Si observas detenidamente el reflejo, notarás que las luces del techo parpadean en un ritmo distinto al de la habitación en la que te encuentras.'
+        ]
+      },
+      {
+        id: 'false-exit',
+        code: 'ANOMALÍA #06',
+        title: 'Señal de Salida Ilusoria',
+        location: 'EXTREMO SURESTE • COORD [10, 10]',
+        icon: '🚪',
+        gridX: 10,
+        gridZ: 10,
+        color: 0xf0abfc,
+        description: [
+          'Un umbral luminoso coronado por un cartel de "SALIDA" en neón violeta intenso. Al aproximarse, el marco parece alejarse ligeramente.',
+          'Regla de supervivencia del Nivel Violeta: nunca confíes en una puerta que brilla demasiado en la oscuridad.'
+        ]
+      }
+    ];
+
+    // ==========================================
+    // 2. DISEÑO DEL LABERINTO (13x13)
+    // 1 = Pared, 0 = Pasillo/Sala
+    // ==========================================
+    const MAZE_GRID = [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,1,0,0,0,0,0,1,0,1],
+      [1,0,0,0,1,0,1,1,1,0,0,0,1],
+      [1,0,1,0,0,0,0,0,1,0,1,0,1],
+      [1,0,1,1,1,1,1,0,1,0,1,0,1],
+      [1,0,0,0,0,0,1,0,0,0,0,0,1],
+      [1,1,1,0,1,0,1,1,1,1,1,0,1],
+      [1,0,0,0,1,0,0,0,0,0,1,0,1],
+      [1,0,0,0,1,1,1,0,1,0,0,0,1],
+      [1,0,1,0,0,0,0,0,1,1,1,0,1],
+      [1,0,1,1,1,0,1,0,0,0,0,0,1],
+      [1,0,0,0,0,0,1,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1]
+    ];
+
+    const CELL_SIZE = 4.2;     // Tamaño de cada celda en metros
+    const WALL_HEIGHT = 3.6;   // Altura del techo
+    const PLAYER_HEIGHT = 1.65;
+    const PLAYER_RADIUS = 0.55;
+
+    // ==========================================
+    // 3. ESTADO GLOBAL DE LA APLICACIÓN
+    // ==========================================
+    let scene, camera, renderer, raycaster;
+    let clock = new THREE.Clock();
+
+    // Control de cámara (Euler YXZ para vista FPS / 360 natural)
+    const cameraEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    let isPointerLocked = false;
+    let isDraggingLook = false;
+    let prevPointerPos = { x: 0, y: 0 };
+
+    // Giroscopio móvil
+    let isMobileDevice = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.maxTouchPoints && navigator.maxTouchPoints > 2);
+    let gyroEnabled = false;
+    let gyroAlphaOffset = null;
+    let deviceOrientationData = { alpha: 0, beta: 0, gamma: 0 };
+
+    // Movimiento del jugador
+    const moveState = {
+      forward: false,
+      backward: false,
+      left: false,
+      right: false
+    };
+
+    // Objetos interactivos y luces parpadeantes
+    const interactiveMeshes = [];
+    const flickeringLights = [];
+    const discoveredSet = new Set();
+    let targetedAnomaly = null;
+    let isModalOpen = false;
+    let isCaught = false;
+    let hasStarted = false;
+
+    // ==========================================
+    // ESTADO DE LA ENTIDAD ESQUELÉTICA, ALERTA ROJA Y JUMPSCARES
+    // ==========================================
+    let stalker = null;
+    let isAlertState = false;
+    let timeSinceLostSight = 0;
+    let ambientLightRef = null;
+    let hemiLightRef = null;
+    let jumpscareCooldown = 0;
+    let isJumpscareActive = false;
+
+    // Paleta atmosférica animable con GSAP (Morado <-> Rojo Carmesí)
+    const themeState = {
+      bgR: 0.067, bgG: 0.020, bgB: 0.129,
+      fogR: 0.086, fogG: 0.027, fogB: 0.169,
+      ambR: 0.494, ambG: 0.133, ambB: 0.808,
+      hemiSkyR: 0.847, hemiSkyG: 0.706, hemiSkyB: 0.996,
+      lightR: 0.851, lightG: 0.275, lightB: 0.937,
+      panelR: 0.961, panelG: 0.816, panelB: 0.996,
+      dimPanelR: 0.345, dimPanelG: 0.110, dimPanelB: 0.529,
+      fogDensity: 0.068
+    };
+
+    // Audio sintetizado (Dark Ambient Minimalista + Tensión + Jumpscare)
+    let audioCtx = null;
+    let isAudioPlaying = false;
+    let masterGain = null;
+    let heartbeatGain = null;
+    let crawlGain = null;
+    let nextCreakTime = 0;
+    let nextHeartbeatTime = 0;
+    let nextCrawlStepTime = 0;
+
+    // ==========================================
+    // 4. GENERADOR DE TEXTURAS PROCEDURALES (CANVAS)
+    // ==========================================
+    function createWallpaperTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Fondo morado retro estilo papel tapiz Backrooms
+      ctx.fillStyle = '#3b1363';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Franjas verticales sutiles
+      ctx.fillStyle = 'rgba(26, 7, 46, 0.35)';
+      for (let x = 0; x < 512; x += 32) {
+        ctx.fillRect(x, 0, 12, 512);
+      }
+
+      // Patrón ornamental repetitivo lavanda oscuro
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.22)';
+      ctx.lineWidth = 2;
+      for (let y = 32; y < 512; y += 64) {
+        for (let x = 32; x < 512; x += 64) {
+          ctx.beginPath();
+          ctx.moveTo(x, y - 16);
+          ctx.lineTo(x + 12, y);
+          ctx.lineTo(x, y + 16);
+          ctx.lineTo(x - 12, y);
+          ctx.closePath();
+          ctx.stroke();
+
+          ctx.fillStyle = 'rgba(216, 180, 254, 0.14)';
+          ctx.beginPath();
+          ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Rodapié inferior oscuro
+      ctx.fillStyle = '#170629';
+      ctx.fillRect(0, 476, 512, 36);
+      ctx.fillStyle = '#6b21a8';
+      ctx.fillRect(0, 472, 512, 4);
+
+      // Grano / humedad sutil
+      for (let i = 0; i < 2500; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.05)';
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(1.5, 1);
+      return tex;
+    }
+
+    function createCarpetTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Moqueta húmeda morado profundo
+      ctx.fillStyle = '#1e0936';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Fibra entrelazada
+      for (let i = 0; i < 14000; i++) {
+        const shade = Math.random();
+        if (shade > 0.65) {
+          ctx.fillStyle = 'rgba(126, 34, 206, 0.16)';
+        } else if (shade > 0.3) {
+          ctx.fillStyle = 'rgba(46, 16, 101, 0.28)';
+        } else {
+          ctx.fillStyle = 'rgba(10, 3, 20, 0.35)';
+        }
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 2);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(22, 22);
+      return tex;
+    }
+
+    function createCeilingTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Placas acústicas de oficina en tono violeta apagado
+      ctx.fillStyle = '#250c40';
+      ctx.fillRect(0, 0, 512, 512);
+
+      ctx.strokeStyle = '#120421';
+      ctx.lineWidth = 6;
+      const step = 128;
+      for (let x = 0; x <= 512; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 512);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= 512; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(512, y);
+        ctx.stroke();
+      }
+
+      // Puntos acústicos
+      ctx.fillStyle = 'rgba(10, 2, 18, 0.45)';
+      for (let i = 0; i < 1800; i++) {
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(18, 18);
+      return tex;
+    }
+
+    // ==========================================
+    // 5. AUDIO SINTETIZADO (DARK AMBIENT MINIMALISTA Y JUMPSCARES)
+    // ==========================================
+    function toggleAudio(forceState = null) {
+      const targetState = forceState !== null ? forceState : !isAudioPlaying;
+
+      if (targetState && !isAudioPlaying) {
+        try {
+          if (!audioCtx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+
+            masterGain = audioCtx.createGain();
+            masterGain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+            masterGain.connect(audioCtx.destination);
+
+            // 1. Dron sub-bajo oscuro minimalista (41Hz + 61.5Hz)
+            const subOsc1 = audioCtx.createOscillator();
+            subOsc1.type = 'sine';
+            subOsc1.frequency.setValueAtTime(41, audioCtx.currentTime);
+
+            const subOsc2 = audioCtx.createOscillator();
+            subOsc2.type = 'triangle';
+            subOsc2.frequency.setValueAtTime(61.5, audioCtx.currentTime);
+
+            const lfo = audioCtx.createOscillator();
+            lfo.type = 'sine';
+            lfo.frequency.setValueAtTime(0.13, audioCtx.currentTime);
+            const lfoGain = audioCtx.createGain();
+            lfoGain.gain.setValueAtTime(16, audioCtx.currentTime);
+
+            const droneFilter = audioCtx.createBiquadFilter();
+            droneFilter.type = 'lowpass';
+            droneFilter.frequency.setValueAtTime(92, audioCtx.currentTime);
+            lfo.connect(lfoGain);
+            lfoGain.connect(droneFilter.frequency);
+
+            const subGain = audioCtx.createGain();
+            subGain.gain.setValueAtTime(0.55, audioCtx.currentTime);
+
+            subOsc1.connect(droneFilter);
+            subOsc2.connect(droneFilter);
+            droneFilter.connect(subGain);
+            subGain.connect(masterGain);
+
+            // 2. Zumbido eléctrico tenue de tubos fluorescentes (60Hz + 120Hz)
+            const osc1 = audioCtx.createOscillator();
+            osc1.type = 'sawtooth';
+            osc1.frequency.setValueAtTime(60, audioCtx.currentTime);
+
+            const osc2 = audioCtx.createOscillator();
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(120, audioCtx.currentTime);
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(195, audioCtx.currentTime);
+
+            const humGain = audioCtx.createGain();
+            humGain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+
+            osc1.connect(filter);
+            osc2.connect(filter);
+            filter.connect(humGain);
+            humGain.connect(masterGain);
+
+            heartbeatGain = audioCtx.createGain();
+            heartbeatGain.gain.setValueAtTime(0.85, audioCtx.currentTime);
+            heartbeatGain.connect(masterGain);
+
+            crawlGain = audioCtx.createGain();
+            crawlGain.gain.setValueAtTime(0.7, audioCtx.currentTime);
+            crawlGain.connect(masterGain);
+
+            subOsc1.start();
+            subOsc2.start();
+            lfo.start();
+            osc1.start();
+            osc2.start();
+
+            nextCreakTime = audioCtx.currentTime + 4;
+          }
+
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+
+          masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+          masterGain.gain.setValueAtTime(Math.max(masterGain.gain.value, 0.001), audioCtx.currentTime);
+          masterGain.gain.exponentialRampToValueAtTime(0.24, audioCtx.currentTime + 0.7);
+          isAudioPlaying = true;
+        } catch (e) {
+          console.warn('Audio no disponible:', e);
+        }
+      } else if (!targetState && isAudioPlaying) {
+        if (audioCtx && masterGain) {
+          masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+          masterGain.gain.setValueAtTime(Math.max(masterGain.gain.value, 0.001), audioCtx.currentTime);
+          masterGain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.3);
+        }
+        isAudioPlaying = false;
+      }
+
+      updateAudioUI();
+    }
+
+    // Crujido metálico/orgánico minimalista lejano
+    function playDistantCreak() {
+      if (!isAudioPlaying || !audioCtx || !masterGain) return;
+      try {
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        const gain = audioCtx.createGain();
+
+        osc.type = 'sawtooth';
+        const baseFreq = 135 + Math.random() * 170;
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.58, now + 1.4);
+
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(410, now);
+        filter.Q.setValueAtTime(9, now);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.06, now + 0.25);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.5);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(masterGain);
+
+        osc.start(now);
+        osc.stop(now + 1.55);
+      } catch (e) {}
+    }
+
+    // Sonido seco de arrastre o garras en el techo
+    function playCrawlSound(proximityFactor, isCeiling) {
+      if (!isAudioPlaying || !audioCtx || !crawlGain || proximityFactor <= 0.02) return;
+      try {
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        const gain = audioCtx.createGain();
+
+        osc.type = isCeiling ? 'square' : 'triangle';
+        const startFreq = isCeiling ? 195 + Math.random() * 75 : 92 + Math.random() * 35;
+        osc.frequency.setValueAtTime(startFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(36, now + 0.14);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(isCeiling ? 540 : 250, now);
+
+        const vol = Math.min(0.32, proximityFactor * 0.32);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(vol, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(crawlGain);
+
+        osc.start(now);
+        osc.stop(now + 0.16);
+      } catch (e) {}
+    }
+
+    // Sonido de impacto y chillido metálico para Jumpscares y escalada al techo
+    function playJumpscareAudio(heavy = true) {
+      if (!isAudioPlaying || !audioCtx) return;
+      try {
+        const now = audioCtx.currentTime;
+        // Acorde disonante estridente (tritono + séptima mayor)
+        const freqs = heavy ? [110, 155.56, 466.16, 880, 1244.5] : [277.18, 392.0, 783.99];
+        freqs.forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = idx % 2 === 0 ? 'sawtooth' : 'square';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * (heavy ? 0.65 : 1.45), now + (heavy ? 0.72 : 0.45));
+
+          const peak = heavy ? 0.18 : 0.09;
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(peak, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + (heavy ? 0.75 : 0.48));
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + (heavy ? 0.78 : 0.5));
+        });
+
+        // Golpe sub-grave sísmico
+        const boom = audioCtx.createOscillator();
+        const boomGain = audioCtx.createGain();
+        boom.type = 'sine';
+        boom.frequency.setValueAtTime(115, now);
+        boom.frequency.exponentialRampToValueAtTime(24, now + 0.55);
+        boomGain.gain.setValueAtTime(heavy ? 0.45 : 0.22, now);
+        boomGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
+        boom.connect(boomGain);
+        boomGain.connect(audioCtx.destination);
+        boom.start(now);
+        boom.stop(now + 0.6);
+      } catch (e) {}
+    }
+
+    // Latido cardíaco grave durante la alerta roja
+    function playHeartbeatPulse(intensity = 1) {
+      if (!isAudioPlaying || !audioCtx || !heartbeatGain) return;
+      try {
+        const now = audioCtx.currentTime;
+        [0, 0.17].forEach((offset, beatIdx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          const f0 = beatIdx === 0 ? 64 : 52;
+          osc.frequency.setValueAtTime(f0, now + offset);
+          osc.frequency.exponentialRampToValueAtTime(28, now + offset + 0.13);
+
+          const peak = (beatIdx === 0 ? 0.36 : 0.24) * intensity;
+          gain.gain.setValueAtTime(0.001, now + offset);
+          gain.gain.linearRampToValueAtTime(peak, now + offset + 0.025);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.14);
+
+          osc.connect(gain);
+          gain.connect(heartbeatGain);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.15);
+        });
+      } catch (e) {}
+    }
+
+    function updateDynamicAmbientAudio(proximityFactor) {
+      if (!isAudioPlaying || !audioCtx) return;
+      const now = audioCtx.currentTime;
+
+      if (now >= nextCreakTime) {
+        playDistantCreak();
+        nextCreakTime = now + 5 + Math.random() * 8;
+      }
+
+      const stepInterval = stalker && stalker.mode === 'ceiling' ? 0.23 : 0.42;
+      if (now >= nextCrawlStepTime) {
+        playCrawlSound(proximityFactor, stalker && stalker.mode === 'ceiling');
+        nextCrawlStepTime = now + stepInterval;
+      }
+
+      if (isAlertState && now >= nextHeartbeatTime) {
+        const rate = Math.max(0.42, 0.84 - proximityFactor * 0.36);
+        playHeartbeatPulse(0.75 + proximityFactor * 0.35);
+        nextHeartbeatTime = now + rate;
+      }
+    }
+
+    function playDiscoveryChime() {
+      if (!isAudioPlaying || !audioCtx) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); // Do5
+        osc.frequency.exponentialRampToValueAtTime(783.99, audioCtx.currentTime + 0.25); // Sol5
+        gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.55);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.56);
+      } catch (e) {}
+    }
+
+    function updateAudioUI() {
+      const iconOff = document.getElementById('icon-audio-off');
+      const iconOn = document.getElementById('icon-audio-on');
+      const label = document.getElementById('audio-label');
+      if (isAudioPlaying) {
+        iconOff.classList.add('hidden');
+        iconOn.classList.remove('hidden');
+        label.textContent = 'Sonido: ON';
+      } else {
+        iconOff.classList.remove('hidden');
+        iconOn.classList.add('hidden');
+        label.textContent = 'Sonido: OFF';
+      }
+    }
+
+    // ==========================================
+    // 6. INICIALIZACIÓN DE ESCENA 3D Y LABERINTO
+    // ==========================================
+    function initScene() {
+      const container = document.getElementById('canvas-container');
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x110521);
+      // Niebla morada densa para sensación infinita e inquietante
+      scene.fog = new THREE.FogExp2(0x16072b, 0.068);
+
+      camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 60);
+      // Posición inicial del jugador en celda [1, 1]
+      camera.position.set(1 * CELL_SIZE, PLAYER_HEIGHT, 1 * CELL_SIZE);
+      cameraEuler.set(0, -Math.PI / 2, 0);
+      camera.quaternion.setFromEuler(cameraEuler);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      container.appendChild(renderer.domElement);
+
+      raycaster = new THREE.Raycaster();
+      raycaster.far = 5.5; // Distancia máxima de interacción
+
+      // Iluminación ambiental base violeta (animable a rojo con GSAP)
+      ambientLightRef = new THREE.AmbientLight(0x7e22ce, 0.72);
+      scene.add(ambientLightRef);
+
+      hemiLightRef = new THREE.HemisphereLight(0xd8b4fe, 0x1e0836, 0.55);
+      scene.add(hemiLightRef);
+
+      buildMazeEnvironment();
+      spawnAnomalies();
+      createSkeletalStalker();
+
+      window.addEventListener('resize', onWindowResize);
+    }
+
+    function buildMazeEnvironment() {
+      const rows = MAZE_GRID.length;
+      const cols = MAZE_GRID[0].length;
+      const totalWidth = cols * CELL_SIZE;
+      const totalDepth = rows * CELL_SIZE;
+
+      const wallTex = createWallpaperTexture();
+      const carpetTex = createCarpetTexture();
+      const ceilingTex = createCeilingTexture();
+
+      // Suelo de moqueta morada
+      const floorGeo = new THREE.PlaneGeometry(totalWidth, totalDepth);
+      const floorMat = new THREE.MeshStandardMaterial({
+        map: carpetTex,
+        roughness: 0.92,
+        metalness: 0.05
+      });
+      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.position.set((totalWidth - CELL_SIZE) / 2, 0, (totalDepth - CELL_SIZE) / 2);
+      scene.add(floorMesh);
+
+      // Techo acústico
+      const ceilingGeo = new THREE.PlaneGeometry(totalWidth, totalDepth);
+      const ceilingMat = new THREE.MeshStandardMaterial({
+        map: ceilingTex,
+        roughness: 0.85,
+        metalness: 0.1
+      });
+      const ceilingMesh = new THREE.Mesh(ceilingGeo, ceilingMat);
+      ceilingMesh.rotation.x = Math.PI / 2;
+      ceilingMesh.position.set((totalWidth - CELL_SIZE) / 2, WALL_HEIGHT, (totalDepth - CELL_SIZE) / 2);
+      scene.add(ceilingMesh);
+
+      // Paredes del laberinto
+      const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+      const wallMat = new THREE.MeshStandardMaterial({
+        map: wallTex,
+        roughness: 0.82,
+        metalness: 0.06
+      });
+
+      // Paneles fluorescentes en el techo
+      const panelGeo = new THREE.BoxGeometry(1.35, 0.08, 0.75);
+      const panelMat = new THREE.MeshBasicMaterial({ color: 0xf5d0fe });
+
+      for (let z = 0; z < rows; z++) {
+        for (let x = 0; x < cols; x++) {
+          const posX = x * CELL_SIZE;
+          const posZ = z * CELL_SIZE;
+
+          if (MAZE_GRID[z][x] === 1) {
+            const wall = new THREE.Mesh(wallGeo, wallMat);
+            wall.position.set(posX, WALL_HEIGHT / 2, posZ);
+            scene.add(wall);
+          } else {
+            // Colocar paneles fluorescentes en intervalos regulares
+            if ((x % 2 === 1 && z % 2 === 1)) {
+              const panel = new THREE.Mesh(panelGeo, panelMat.clone());
+              panel.position.set(posX, WALL_HEIGHT - 0.04, posZ);
+              scene.add(panel);
+
+              // Luz puntual violácea
+              const light = new THREE.PointLight(0xd946ef, 1.35, 11.5, 1.6);
+              light.position.set(posX, WALL_HEIGHT - 0.35, posZ);
+              scene.add(light);
+
+              // Algunas luces tendrán parpadeo inquietante
+              const shouldFlicker = (x + z) % 4 === 0;
+              flickeringLights.push({
+                light,
+                panel,
+                baseIntensity: 1.35,
+                flicker: shouldFlicker,
+                phase: Math.random() * Math.PI * 2
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // ==========================================
+    // 7. CREACIÓN DE OBJETOS INTERACTIVOS 3D
+    // ==========================================
+    function spawnAnomalies() {
+      document.getElementById('total-count').textContent = ANOMALIES_DATA.length;
+
+      ANOMALIES_DATA.forEach((data, index) => {
+        const group = new THREE.Group();
+        const posX = data.gridX * CELL_SIZE;
+        const posZ = data.gridZ * CELL_SIZE;
+        group.position.set(posX, 1.35, posZ);
+
+        // Pedestal o anillo energético en el suelo
+        const ringGeo = new THREE.RingGeometry(0.45, 0.65, 32);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: data.color,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.65
+        });
+        const floorRing = new THREE.Mesh(ringGeo, ringMat);
+        floorRing.rotation.x = -Math.PI / 2;
+        floorRing.position.y = -1.33;
+        group.add(floorRing);
+
+        // Núcleo escultórico distinto según el tipo de anomalía
+        let coreMesh;
+        const coreMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          emissive: data.color,
+          emissiveIntensity: 0.85,
+          roughness: 0.25,
+          metalness: 0.6
+        });
+
+        if (index % 3 === 0) {
+          // Forma rectangular tipo cinta VHS / monitor
+          coreMesh = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.42, 0.16), coreMat);
+        } else if (index % 3 === 1) {
+          // Forma octaédrica cristalina
+          coreMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), coreMat);
+        } else {
+          // Forma toroide / reloj / espejo
+          coreMesh = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.1, 16, 32), coreMat);
+        }
+
+        group.add(coreMesh);
+
+        // Aura externa wireframe para facilitar identificación visual
+        const auraGeo = new THREE.IcosahedronGeometry(0.68, 1);
+        const auraMat = new THREE.MeshBasicMaterial({
+          color: data.color,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.32
+        });
+        const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+        group.add(auraMesh);
+
+        // Hitbox invisible amplia para facilitar clic/toque en móvil y PC
+        const hitboxGeo = new THREE.SphereGeometry(0.95, 12, 12);
+        const hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
+        const hitbox = new THREE.Mesh(hitboxGeo, hitboxMat);
+        hitbox.userData = { anomalyData: data, parentGroup: group };
+        group.add(hitbox);
+
+        // Luz local de la anomalía
+        const itemLight = new THREE.PointLight(data.color, 1.2, 4.5);
+        group.add(itemLight);
+
+        scene.add(group);
+        interactiveMeshes.push(hitbox);
+
+        group.userData = {
+          coreMesh,
+          auraMesh,
+          floorRing,
+          baseY: 1.35,
+          phase: index * 1.1
+        };
+      });
+    }
+
+    // ==========================================
+    // 7B. ENTIDAD ESQUELÉTICA GIGANTE (ALTURA EXAGERADA + GSAP)
+    // ==========================================
+    function createLimbSegment(length, radiusTop, radiusBottom, material) {
+      const group = new THREE.Group();
+      const boneGeo = new THREE.CylinderGeometry(radiusTop, radiusBottom, length, 8);
+      boneGeo.translate(0, -length / 2, 0);
+      const bone = new THREE.Mesh(boneGeo, material);
+      group.add(bone);
+
+      const jointGeo = new THREE.SphereGeometry(radiusBottom * 1.48, 8, 8);
+      const joint = new THREE.Mesh(jointGeo, material);
+      joint.position.y = -length;
+      group.add(joint);
+
+      return group;
+    }
+
+    function createSkeletalStalker() {
+      const root = new THREE.Group();
+      root.position.set(11 * CELL_SIZE, 0, 11 * CELL_SIZE);
+
+      const rig = new THREE.Group();
+      root.add(rig);
+
+      const boneMat = new THREE.MeshStandardMaterial({
+        color: 0xdfd0f0,
+        emissive: 0x30082a,
+        emissiveIntensity: 0.45,
+        roughness: 0.62,
+        metalness: 0.15
+      });
+
+      const darkJointMat = new THREE.MeshStandardMaterial({
+        color: 0x220e2b,
+        roughness: 0.8
+      });
+
+      const eyeMat = new THREE.MeshBasicMaterial({
+        color: 0xff1e42
+      });
+
+      // Pelvis estrecha (altura total erguida > 3.45m, descomunal para el techo de 3.6m)
+      const pelvis = new THREE.Group();
+      pelvis.position.set(0, 0.45, 0);
+      rig.add(pelvis);
+
+      const pelvisMesh = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.17, 0.22), boneMat);
+      pelvis.add(pelvisMesh);
+
+      // Columna vertebral alargada y segmentada
+      const spine = new THREE.Group();
+      spine.position.set(0, 0.08, 0);
+      pelvis.add(spine);
+
+      for (let i = 0; i < 6; i++) {
+        const vertebra = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.068, 0.2, 7), boneMat);
+        vertebra.position.y = 0.1 + i * 0.22;
+        vertebra.rotation.x = 0.06;
+        spine.add(vertebra);
+      }
+
+      // Caja torácica esquelética con costillas afiladas
+      const chest = new THREE.Group();
+      chest.position.set(0, 1.32, 0);
+      spine.add(chest);
+
+      const sternum = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.72, 0.085), boneMat);
+      sternum.position.set(0, 0.26, 0.15);
+      chest.add(sternum);
+
+      for (let r = 0; r < 5; r++) {
+        const ribWidth = 0.5 - r * 0.042;
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(ribWidth * 0.5, 0.025, 6, 14, Math.PI * 1.45), boneMat);
+        rib.rotation.x = Math.PI / 2;
+        rib.rotation.z = -Math.PI * 0.22;
+        rib.position.y = 0.02 + r * 0.14;
+        chest.add(rib);
+      }
+
+      // Clavículas anchas
+      const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.075, 0.095), boneMat);
+      shoulders.position.set(0, 0.65, 0);
+      chest.add(shoulders);
+
+      // Cuello larguísimo
+      const neck = new THREE.Group();
+      neck.position.set(0, 0.69, 0.02);
+      chest.add(neck);
+
+      const neckBone = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.058, 0.48, 7), boneMat);
+      neckBone.position.y = 0.23;
+      neck.add(neckBone);
+
+      // Cráneo alargado sin rasgos con ojos carmesí
+      const head = new THREE.Group();
+      head.position.set(0, 0.48, 0.04);
+      neck.add(head);
+
+      const skullGeo = new THREE.SphereGeometry(0.18, 12, 12);
+      skullGeo.scale(0.82, 1.52, 0.95);
+      const skull = new THREE.Mesh(skullGeo, boneMat);
+      skull.position.y = 0.15;
+      head.add(skull);
+
+      const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.2, 0.13), darkJointMat);
+      jaw.position.set(0, 0.01, 0.05);
+      head.add(jaw);
+
+      const eyeSocketGeo = new THREE.SphereGeometry(0.034, 8, 8);
+      const leftEye = new THREE.Mesh(eyeSocketGeo, eyeMat);
+      leftEye.position.set(-0.06, 0.17, 0.15);
+      const rightEye = new THREE.Mesh(eyeSocketGeo, eyeMat);
+      rightEye.position.set(0.06, 0.17, 0.15);
+      head.add(leftEye, rightEye);
+
+      const eyeGlow = new THREE.PointLight(0xff1e42, 0.95, 4.0);
+      eyeGlow.position.set(0, 0.17, 0.26);
+      head.add(eyeGlow);
+
+      function buildArm(side) {
+        const shoulderPivot = new THREE.Group();
+        shoulderPivot.position.set(side * 0.38, 0.63, 0);
+        chest.add(shoulderPivot);
+
+        const upperArm = createLimbSegment(0.98, 0.044, 0.035, boneMat);
+        shoulderPivot.add(upperArm);
+
+        const elbowPivot = new THREE.Group();
+        elbowPivot.position.set(0, -0.98, 0);
+        upperArm.add(elbowPivot);
+
+        const forearm = createLimbSegment(1.08, 0.035, 0.026, boneMat);
+        elbowPivot.add(forearm);
+
+        const handPivot = new THREE.Group();
+        handPivot.position.set(0, -1.08, 0);
+        forearm.add(handPivot);
+
+        for (let f = -1.5; f <= 1.5; f += 1) {
+          const claw = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.36, 5), darkJointMat);
+          claw.position.set(f * 0.025, -0.17, 0.02);
+          claw.rotation.x = Math.PI + 0.18;
+          claw.rotation.z = f * 0.08;
+          handPivot.add(claw);
+        }
+
+        return { shoulderPivot, elbowPivot, handPivot };
+      }
+
+      function buildLeg(side) {
+        const hipPivot = new THREE.Group();
+        hipPivot.position.set(side * 0.17, -0.02, 0);
+        pelvis.add(hipPivot);
+
+        const thigh = createLimbSegment(1.08, 0.05, 0.04, boneMat);
+        hipPivot.add(thigh);
+
+        const kneePivot = new THREE.Group();
+        kneePivot.position.set(0, -1.08, 0);
+        thigh.add(kneePivot);
+
+        const shin = createLimbSegment(1.15, 0.038, 0.028, boneMat);
+        kneePivot.add(shin);
+
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.05, 0.3), darkJointMat);
+        foot.position.set(0, -1.15, 0.08);
+        shin.add(foot);
+
+        return { hipPivot, kneePivot };
+      }
+
+      const leftArm = buildArm(-1);
+      const rightArm = buildArm(1);
+      const leftLeg = buildLeg(-1);
+      const rightLeg = buildLeg(1);
+
+      scene.add(root);
+
+      stalker = {
+        root,
+        rig,
+        pelvis,
+        spine,
+        chest,
+        neck,
+        head,
+        leftArm,
+        rightArm,
+        leftLeg,
+        rightLeg,
+        eyeGlow,
+        mode: 'crawl', // 'crawl' | 'ceiling'
+        isTransitioning: false,
+        lookExposure: 0,
+        ceilingTimer: 0,
+        crawlPhase: 0,
+        path: [],
+        pathTimer: 0,
+        pose: {
+          heightY: 0.40,
+          bodyPitch: 1.42,
+          bodyRoll: 0,
+          armReach: 1.0,
+          legSplay: 0.72
+        }
+      };
+
+      applyStalkerCrawlPose(true);
+      startStalkerProceduralGSAP();
+    }
+
+    // Espasmos de cabeza controlados con GSAP
+    function startStalkerProceduralGSAP() {
+      if (!stalker) return;
+      const triggerTwitch = () => {
+        if (!stalker) return;
+        const tl = gsap.timeline({
+          onComplete: () => {
+            gsap.delayedCall(1.1 + Math.random() * 2.3, triggerTwitch);
+          }
+        });
+        tl.to(stalker.head.rotation, {
+          z: (Math.random() - 0.5) * 0.9,
+          y: (Math.random() - 0.5) * 0.65,
+          duration: 0.13,
+          ease: 'power2.out'
+        }).to(stalker.head.rotation, {
+          z: (Math.random() - 0.5) * 0.35,
+          y: 0,
+          duration: 0.28,
+          ease: 'elastic.out(1, 0.4)'
+        });
+      };
+      triggerTwitch();
+    }
+
+    // Postura de arrastre por el suelo animada con GSAP
+    function applyStalkerCrawlPose(immediate = false) {
+      if (!stalker) return;
+      stalker.mode = 'crawl';
+      stalker.isTransitioning = !immediate;
+
+      const targetValues = {
+        heightY: 0.40,
+        bodyPitch: 1.42,
+        bodyRoll: 0,
+        armReach: 1.0,
+        legSplay: 0.72
+      };
+
+      if (immediate) {
+        Object.assign(stalker.pose, targetValues);
+      } else {
+        gsap.killTweensOf(stalker.pose);
+        gsap.to(stalker.pose, {
+          ...targetValues,
+          duration: 0.55,
+          ease: 'power3.out',
+          onComplete: () => {
+            stalker.isTransitioning = false;
+          }
+        });
+      }
+    }
+
+    // Al mirarlo: sube fluidamente por la pared hasta quedar boca abajo en el techo con GSAP
+    function triggerStalkerCeilingClimb() {
+      if (!stalker || stalker.mode === 'ceiling' || stalker.isTransitioning) return;
+
+      stalker.mode = 'ceiling';
+      stalker.isTransitioning = true;
+      stalker.ceilingTimer = 6.5;
+
+      playJumpscareAudio(false);
+
+      gsap.killTweensOf(stalker.pose);
+      const climbTl = gsap.timeline({
+        onComplete: () => {
+          stalker.isTransitioning = false;
+        }
+      });
+
+      climbTl.to(stalker.pose, {
+        heightY: 1.9,
+        bodyPitch: 0.22,
+        armReach: 1.38,
+        duration: 0.2,
+        ease: 'power2.in'
+      }).to(stalker.pose, {
+        heightY: WALL_HEIGHT - 0.36,
+        bodyPitch: 1.48,
+        bodyRoll: Math.PI,
+        armReach: 1.15,
+        legSplay: 0.95,
+        duration: 0.35,
+        ease: 'back.out(1.3)'
+      });
+    }
+
+    function updateStalkerArticulation(delta) {
+      if (!stalker) return;
+
+      const speedMult = stalker.mode === 'ceiling' ? 14.0 : 8.8;
+      stalker.crawlPhase += delta * speedMult;
+      const p = stalker.crawlPhase;
+
+      stalker.pelvis.position.y = stalker.pose.heightY + Math.abs(Math.sin(p)) * 0.06;
+      stalker.pelvis.rotation.x = stalker.pose.bodyPitch;
+      stalker.pelvis.rotation.z = stalker.pose.bodyRoll + Math.sin(p) * 0.14;
+
+      stalker.spine.rotation.y = Math.sin(p) * 0.22;
+      stalker.chest.rotation.y = -Math.sin(p) * 0.18;
+      stalker.neck.rotation.x = -stalker.pose.bodyPitch * 0.78;
+
+      const lSwing = Math.sin(p);
+      const rSwing = Math.sin(p + Math.PI);
+
+      stalker.leftArm.shoulderPivot.rotation.x = -1.65 + lSwing * 0.65 * stalker.pose.armReach;
+      stalker.leftArm.shoulderPivot.rotation.z = -0.35 - Math.max(0, lSwing) * 0.28;
+      stalker.leftArm.elbowPivot.rotation.x = 0.65 - lSwing * 0.45;
+
+      stalker.rightArm.shoulderPivot.rotation.x = -1.65 + rSwing * 0.65 * stalker.pose.armReach;
+      stalker.rightArm.shoulderPivot.rotation.z = 0.35 + Math.max(0, rSwing) * 0.28;
+      stalker.rightArm.elbowPivot.rotation.x = 0.65 - rSwing * 0.45;
+
+      stalker.leftLeg.hipPivot.rotation.x = -0.35 + rSwing * 0.55;
+      stalker.leftLeg.hipPivot.rotation.z = -stalker.pose.legSplay;
+      stalker.leftLeg.kneePivot.rotation.x = 1.25 - rSwing * 0.45;
+
+      stalker.rightLeg.hipPivot.rotation.x = -0.35 + lSwing * 0.55;
+      stalker.rightLeg.hipPivot.rotation.z = stalker.pose.legSplay;
+      stalker.rightLeg.kneePivot.rotation.x = 1.25 - lSwing * 0.45;
+    }
+
+    // ==========================================
+    // 7C. NAVEGACIÓN, ALERTA ROJA Y JUMPSCARES CON GSAP
+    // ==========================================
+    function worldToGrid(x, z) {
+      const gx = Math.max(1, Math.min(MAZE_GRID[0].length - 2, Math.round(x / CELL_SIZE)));
+      const gz = Math.max(1, Math.min(MAZE_GRID.length - 2, Math.round(z / CELL_SIZE)));
+      return { x: gx, z: gz };
+    }
+
+    function findMazePath(startX, startZ, goalX, goalZ) {
+      const rows = MAZE_GRID.length;
+      const cols = MAZE_GRID[0].length;
+      const visited = Array.from({ length: rows }, () => Array(cols).fill(false));
+      const queue = [{ x: startX, z: startZ, path: [] }];
+      visited[startZ][startX] = true;
+
+      const dirs = [
+        { dx: 1, dz: 0 },
+        { dx: -1, dz: 0 },
+        { dx: 0, dz: 1 },
+        { dx: 0, dz: -1 }
+      ];
+
+      while (queue.length > 0) {
+        const curr = queue.shift();
+        if (curr.x === goalX && curr.z === goalZ) return curr.path;
+
+        for (const d of dirs) {
+          const nx = curr.x + d.dx;
+          const nz = curr.z + d.dz;
+          if (nx >= 0 && nx < cols && nz >= 0 && nz < rows && !visited[nz][nx] && MAZE_GRID[nz][nx] === 0) {
+            visited[nz][nx] = true;
+            queue.push({ x: nx, z: nz, path: [...curr.path, { x: nx, z: nz }] });
+          }
+        }
+      }
+      return [];
+    }
+
+    function hasLineOfSight(x1, z1, x2, z2) {
+      const dist = Math.hypot(x2 - x1, z2 - z1);
+      const steps = Math.ceil(dist / 0.45);
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const sx = x1 + (x2 - x1) * t;
+        const sz = z1 + (z2 - z1) * t;
+        const gx = Math.round(sx / CELL_SIZE);
+        const gz = Math.round(sz / CELL_SIZE);
+        if (gz >= 0 && gz < MAZE_GRID.length && gx >= 0 && gx < MAZE_GRID[0].length) {
+          if (MAZE_GRID[gz][gx] === 1) return false;
+        }
+      }
+      return true;
+    }
+
+    // Dispara un Jumpscare visual, sonoro y de cámara animado con GSAP
+    function triggerJumpscare(isFatal = false) {
+      if (isJumpscareActive) return;
+      if (!isFatal && jumpscareCooldown > 0) return;
+
+      isJumpscareActive = true;
+      jumpscareCooldown = 14.0; // Evita spam repetitivo de jumpscares no letales
+
+      playJumpscareAudio(true);
+
+      const overlay = document.getElementById('jumpscare-overlay');
+      const skull = document.getElementById('jumpscare-skull');
+      const container = document.getElementById('canvas-container');
+
+      overlay.classList.remove('hidden');
+      gsap.killTweensOf([overlay, skull, container]);
+
+      // Sacudida violenta de pantalla con GSAP
+      gsap.fromTo(container,
+        { x: -18, y: 14 },
+        { x: 0, y: 0, duration: 0.45, ease: 'rough({ template: none.out, strength: 3, points: 18, taper: "out", randomize: true, clamp: false })' }
+      );
+
+      // Aparición explosiva del rostro esquelético con GSAP Timeline
+      const jsTl = gsap.timeline({
+        onComplete: () => {
+          if (!isFatal) {
+            overlay.classList.add('hidden');
+          }
+          isJumpscareActive = false;
+        }
+      });
+
+      jsTl.fromTo(overlay,
+        { opacity: 0 },
+        { opacity: 1, duration: 0.05, ease: 'power4.out' }
+      )
+      .fromTo(skull,
+        { scale: 0.35, rotation: -12, opacity: 0.8 },
+        { scale: 1.45, rotation: 6, opacity: 1, duration: 0.14, ease: 'expo.out' },
+        '<'
+      )
+      .to(skull, {
+        scale: 1.68,
+        rotation: -5,
+        duration: 0.22,
+        ease: 'sine.inOut'
+      })
+      .to(overlay, {
+        opacity: isFatal ? 0.85 : 0,
+        duration: isFatal ? 0.25 : 0.22,
+        ease: 'power2.in'
+      });
+    }
+
+    // Cambio dinámico a tonalidades rojas con GSAP cuando el personaje te ve
+    function setRedAlertAtmosphere(active) {
+      if (isAlertState === active) return;
+      isAlertState = active;
+
+      const hudCard = document.getElementById('hud-card');
+      const statusDot = document.getElementById('status-dot');
+      const sectorLabel = document.getElementById('sector-label');
+      const alertBanner = document.getElementById('alert-banner');
+      const vignette = document.getElementById('danger-vignette');
+
+      gsap.killTweensOf(themeState);
+      gsap.killTweensOf(vignette);
+
+      if (active) {
+        gsap.to(themeState, {
+          bgR: 0.155, bgG: 0.010, bgB: 0.022,
+          fogR: 0.250, fogG: 0.014, fogB: 0.030,
+          ambR: 0.820, ambG: 0.065, ambB: 0.095,
+          hemiSkyR: 0.980, hemiSkyG: 0.220, hemiSkyB: 0.240,
+          lightR: 0.960, lightG: 0.100, lightB: 0.140,
+          panelR: 0.995, panelG: 0.420, panelB: 0.420,
+          dimPanelR: 0.480, dimPanelG: 0.045, dimPanelB: 0.065,
+          fogDensity: 0.085,
+          duration: 0.55,
+          ease: 'power2.out'
+        });
+
+        gsap.to(vignette, {
+          opacity: 0.94,
+          duration: 0.4,
+          ease: 'power2.out',
+          onComplete: () => {
+            gsap.to(vignette, {
+              opacity: 0.58,
+              duration: 0.5,
+              yoyo: true,
+              repeat: -1,
+              ease: 'sine.inOut'
+            });
+          }
+        });
+
+        hudCard.classList.remove('border-purple-400/30', 'bg-[#18072b]/80');
+        hudCard.classList.add('border-red-500/75', 'bg-[#2b060b]/88');
+        statusDot.classList.remove('bg-fuchsia-400');
+        statusDot.classList.add('bg-red-500');
+        sectorLabel.classList.remove('text-purple-300');
+        sectorLabel.classList.add('text-red-300');
+        sectorLabel.textContent = 'NIVEL 0-V // ALERTA CARMESÍ';
+        alertBanner.classList.remove('hidden');
+      } else {
+        gsap.to(themeState, {
+          bgR: 0.067, bgG: 0.020, bgB: 0.129,
+          fogR: 0.086, fogG: 0.027, fogB: 0.169,
+          ambR: 0.494, ambG: 0.133, ambB: 0.808,
+          hemiSkyR: 0.847, hemiSkyG: 0.706, hemiSkyB: 0.996,
+          lightR: 0.851, lightG: 0.275, lightB: 0.937,
+          panelR: 0.961, panelG: 0.816, panelB: 0.996,
+          dimPanelR: 0.345, dimPanelG: 0.110, dimPanelB: 0.529,
+          fogDensity: 0.068,
+          duration: 1.35,
+          ease: 'power2.inOut'
+        });
+
+        gsap.to(vignette, {
+          opacity: 0,
+          duration: 0.85,
+          ease: 'power2.out'
+        });
+
+        hudCard.classList.add('border-purple-400/30', 'bg-[#18072b]/80');
+        hudCard.classList.remove('border-red-500/75', 'bg-[#2b060b]/88');
+        statusDot.classList.add('bg-fuchsia-400');
+        statusDot.classList.remove('bg-red-500');
+        sectorLabel.classList.add('text-purple-300');
+        sectorLabel.classList.remove('text-red-300');
+        sectorLabel.textContent = 'NIVEL 0-V // SECTOR VIOLETA';
+        alertBanner.classList.add('hidden');
+      }
+    }
+
+    function applyThemeColorsToScene() {
+      if (!scene) return;
+      scene.background.setRGB(themeState.bgR, themeState.bgG, themeState.bgB);
+      scene.fog.color.setRGB(themeState.fogR, themeState.fogG, themeState.fogB);
+      scene.fog.density = themeState.fogDensity;
+
+      if (ambientLightRef) {
+        ambientLightRef.color.setRGB(themeState.ambR, themeState.ambG, themeState.ambB);
+      }
+      if (hemiLightRef) {
+        hemiLightRef.color.setRGB(themeState.hemiSkyR, themeState.hemiSkyG, themeState.hemiSkyB);
+      }
+    }
+
+    function updateStalkerAI(delta) {
+      if (!stalker || !hasStarted || isModalOpen || isCaught) return;
+
+      if (jumpscareCooldown > 0) {
+        jumpscareCooldown = Math.max(0, jumpscareCooldown - delta);
+      }
+
+      const sx = stalker.root.position.x;
+      const sz = stalker.root.position.z;
+      const px = camera.position.x;
+      const pz = camera.position.z;
+
+      const dx = px - sx;
+      const dz = pz - sz;
+      const distToPlayer = Math.hypot(dx, dz);
+
+      const clearLOS = distToPlayer < 19.0 && hasLineOfSight(sx, sz, px, pz);
+
+      // Comprobar si el jugador está mirando hacia la entidad
+      let playerLookingAtStalker = false;
+      if (clearLOS && distToPlayer > 0.2) {
+        const camForward = new THREE.Vector3();
+        camera.getWorldDirection(camForward);
+        const toStalker = new THREE.Vector3(
+          sx - px,
+          (stalker.pelvis.position.y + 0.3) - camera.position.y,
+          sz - pz
+        ).normalize();
+        playerLookingAtStalker = camForward.dot(toStalker) > 0.72;
+      }
+
+      // Si giras repentinamente y te lo encuentras cara a cara cerca -> Jumpscare de susto
+      if (playerLookingAtStalker && distToPlayer < 5.8 && jumpscareCooldown <= 0) {
+        triggerJumpscare(false);
+      }
+
+      // Al mirarlo: se sube por el techo para atraparte
+      if (playerLookingAtStalker) {
+        stalker.lookExposure += delta;
+        if (stalker.lookExposure > 0.14 && stalker.mode === 'crawl') {
+          triggerStalkerCeilingClimb();
+        }
+      } else {
+        stalker.lookExposure = Math.max(0, stalker.lookExposure - delta * 1.5);
+      }
+
+      // Si está en el techo, tras unos segundos sin mirarlo vuelve al suelo arrastrándose
+      if (stalker.mode === 'ceiling') {
+        if (!playerLookingAtStalker) {
+          stalker.ceilingTimer -= delta;
+          if (stalker.ceilingTimer <= 0) {
+            applyStalkerCrawlPose(false);
+          }
+        } else {
+          stalker.ceilingTimer = 4.5;
+        }
+      }
+
+      // Cuando el personaje te ve, el juego pasa a tonalidades rojas
+      if (clearLOS && distToPlayer < 16.5) {
+        timeSinceLostSight = 0;
+        if (!isAlertState) {
+          setRedAlertAtmosphere(true);
+        }
+      } else if (isAlertState) {
+        timeSinceLostSight += delta;
+        if (timeSinceLostSight > 3.2) {
+          setRedAlertAtmosphere(false);
+        }
+      }
+
+      // Recalcular ruta por celdas del laberinto
+      stalker.pathTimer -= delta;
+      if (stalker.pathTimer <= 0) {
+        stalker.pathTimer = 0.52;
+        const startCell = worldToGrid(sx, sz);
+        const goalCell = worldToGrid(px, pz);
+        stalker.path = findMazePath(startCell.x, startCell.z, goalCell.x, goalCell.z);
+      }
+
+      let targetX = px;
+      let targetZ = pz;
+      if (!clearLOS && stalker.path.length > 0) {
+        targetX = stalker.path[0].x * CELL_SIZE;
+        targetZ = stalker.path[0].z * CELL_SIZE;
+      }
+
+      const moveDx = targetX - sx;
+      const moveDz = targetZ - sz;
+      const moveDist = Math.hypot(moveDx, moveDz);
+
+      const baseSpeed = stalker.mode === 'ceiling' ? 3.28 : (isAlertState ? 2.58 : 1.98);
+
+      if (moveDist > 0.05) {
+        stalker.root.position.x += (moveDx / moveDist) * baseSpeed * delta;
+        stalker.root.position.z += (moveDz / moveDist) * baseSpeed * delta;
+
+        const targetYaw = Math.atan2(moveDx, moveDz);
+        let diff = targetYaw - stalker.root.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        stalker.root.rotation.y += diff * Math.min(1, delta * 7.5);
+      }
+
+      const proximity = Math.max(0, Math.min(1, 1 - distToPlayer / 16));
+      updateDynamicAmbientAudio(proximity);
+
+      // Comprobar captura (dispara Jumpscare fatal)
+      const catchRadius = stalker.mode === 'ceiling' ? 1.25 : 1.05;
+      if (distToPlayer < catchRadius) {
+        triggerPlayerCaught();
+      }
+    }
+
+    function triggerPlayerCaught() {
+      if (isCaught) return;
+      isCaught = true;
+
+      moveState.forward = moveState.backward = moveState.left = moveState.right = false;
+      if (document.pointerLockElement) {
+        document.exitPointerLock();
+      }
+
+      setRedAlertAtmosphere(true);
+      triggerJumpscare(true);
+
+      const wasCeiling = stalker && stalker.mode === 'ceiling';
+      document.getElementById('caught-reason').textContent = wasCeiling
+        ? 'La criatura esquelética se abalanzó sobre ti desde el techo sin darte tiempo a escapar.'
+        : 'La entidad te alcanzó arrastrándose a toda velocidad por el pasillo.';
+      document.getElementById('caught-score').textContent = `${discoveredSet.size} / ${ANOMALIES_DATA.length}`;
+
+      if (stalker) {
+        const lookAtPos = new THREE.Vector3(
+          stalker.root.position.x,
+          stalker.pelvis.position.y,
+          stalker.root.position.z
+        );
+        camera.lookAt(lookAtPos);
+      }
+
+      gsap.to(camera.position, {
+        y: PLAYER_HEIGHT - 0.55,
+        duration: 0.35,
+        ease: 'bounce.out'
+      });
+
+      gsap.delayedCall(0.55, () => {
+        document.getElementById('jumpscare-overlay').classList.add('hidden');
+        const caughtScreen = document.getElementById('caught-screen');
+        const caughtCard = document.getElementById('caught-card');
+        caughtScreen.classList.remove('hidden');
+        gsap.fromTo(caughtCard,
+          { scale: 0.85, opacity: 0 },
+          { scale: 1, opacity: 1, duration: 0.35, ease: 'back.out(1.5)' }
+        );
+      });
+    }
+
+    function restartExpedition() {
+      isCaught = false;
+      isModalOpen = false;
+      timeSinceLostSight = 0;
+      jumpscareCooldown = 2.0;
+
+      document.getElementById('caught-screen').classList.add('hidden');
+      document.getElementById('jumpscare-overlay').classList.add('hidden');
+      setRedAlertAtmosphere(false);
+
+      camera.position.set(1 * CELL_SIZE, PLAYER_HEIGHT, 1 * CELL_SIZE);
+      cameraEuler.set(0, -Math.PI / 2, 0);
+      camera.quaternion.setFromEuler(cameraEuler);
+
+      if (stalker) {
+        stalker.root.position.set(11 * CELL_SIZE, 0, 11 * CELL_SIZE);
+        stalker.path = [];
+        stalker.lookExposure = 0;
+        applyStalkerCrawlPose(true);
+      }
+
+      if (!isMobileDevice && renderer && renderer.domElement) {
+        try {
+          renderer.domElement.requestPointerLock();
+        } catch (e) {}
+      }
+    }
+
+    // ==========================================
+    // 8. CONTROLES DE CÁMARA 360° (PC Y MÓVIL)
+    // ==========================================
+    function setupControls() {
+      const domEl = renderer.domElement;
+
+      // --- RATÓN EN PC (POINTER LOCK + ARRASTRE) ---
+      domEl.addEventListener('mousedown', (e) => {
+        if (!hasStarted || isModalOpen || isCaught) return;
+
+        if (targetedAnomaly) {
+          openAnomalyModal(targetedAnomaly);
+          return;
+        }
+
+        if (!isMobileDevice && !isPointerLocked) {
+          try {
+            domEl.requestPointerLock();
+          } catch (err) {}
+        }
+        isDraggingLook = true;
+        prevPointerPos = { x: e.clientX, y: e.clientY };
+      });
+
+      document.addEventListener('pointerlockchange', () => {
+        isPointerLocked = document.pointerLockElement === domEl;
+        const hint = document.getElementById('pointer-lock-hint');
+        if (hint && !isMobileDevice) {
+          hint.classList.toggle('hidden', isPointerLocked);
+        }
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!hasStarted || isModalOpen || isCaught) return;
+
+        if (isPointerLocked) {
+          cameraEuler.y -= e.movementX * 0.0022;
+          cameraEuler.x -= e.movementY * 0.0022;
+          cameraEuler.x = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, cameraEuler.x));
+          camera.quaternion.setFromEuler(cameraEuler);
+        } else if (isDraggingLook) {
+          const dx = e.clientX - prevPointerPos.x;
+          const dy = e.clientY - prevPointerPos.y;
+          prevPointerPos = { x: e.clientX, y: e.clientY };
+
+          cameraEuler.y -= dx * 0.0045;
+          cameraEuler.x -= dy * 0.0045;
+          cameraEuler.x = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, cameraEuler.x));
+          camera.quaternion.setFromEuler(cameraEuler);
+        }
+      });
+
+      window.addEventListener('mouseup', () => {
+        isDraggingLook = false;
+      });
+
+      // --- CONTROLES TÁCTILES DE CÁMARA (RESPALDO MÓVIL) ---
+      let touchLookId = null;
+      let touchStartPos = { x: 0, y: 0 };
+      let touchMoved = false;
+
+      domEl.addEventListener('touchstart', (e) => {
+        if (!hasStarted || isModalOpen || isCaught) return;
+        if (touchLookId === null && e.changedTouches.length > 0) {
+          const t = e.changedTouches[0];
+          touchLookId = t.identifier;
+          touchStartPos = { x: t.clientX, y: t.clientY };
+          prevPointerPos = { x: t.clientX, y: t.clientY };
+          touchMoved = false;
+        }
+      }, { passive: false });
+
+      domEl.addEventListener('touchmove', (e) => {
+        if (!hasStarted || isModalOpen || isCaught) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === touchLookId) {
+            const dx = t.clientX - prevPointerPos.x;
+            const dy = t.clientY - prevPointerPos.y;
+            if (Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y) > 8) {
+              touchMoved = true;
+            }
+            prevPointerPos = { x: t.clientX, y: t.clientY };
+
+            cameraEuler.y -= dx * 0.005;
+            cameraEuler.x -= dy * 0.005;
+            cameraEuler.x = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, cameraEuler.x));
+            camera.quaternion.setFromEuler(cameraEuler);
+            break;
+          }
+        }
+      }, { passive: false });
+
+      domEl.addEventListener('touchend', (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === touchLookId) {
+            touchLookId = null;
+            // Si fue un toque rápido sin arrastrar, comprobar toque sobre anomalía
+            if (!touchMoved && hasStarted && !isModalOpen && !isCaught) {
+              if (targetedAnomaly) {
+                openAnomalyModal(targetedAnomaly);
+              } else {
+                const ndc = new THREE.Vector2(
+                  (t.clientX / window.innerWidth) * 2 - 1,
+                  -(t.clientY / window.innerHeight) * 2 + 1
+                );
+                raycaster.setFromCamera(ndc, camera);
+                const hits = raycaster.intersectObjects(interactiveMeshes);
+                if (hits.length > 0) {
+                  openAnomalyModal(hits[0].object.userData.anomalyData);
+                }
+              }
+            }
+            break;
+          }
+        }
+      });
+
+      // --- TECLADO (FLECHAS Y WASD) ---
+      window.addEventListener('keydown', (e) => {
+        if (isCaught) {
+          if (e.code === 'Space' || e.code === 'Enter') {
+            restartExpedition();
+          }
+          return;
+        }
+
+        if (isModalOpen) {
+          if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') {
+            closeAnomalyModal();
+          }
+          return;
+        }
+
+        switch (e.code) {
+          case 'ArrowUp':
+          case 'KeyW':
+            moveState.forward = true;
+            break;
+          case 'ArrowDown':
+          case 'KeyS':
+            moveState.backward = true;
+            break;
+          case 'ArrowLeft':
+          case 'KeyA':
+            moveState.left = true;
+            break;
+          case 'ArrowRight':
+          case 'KeyD':
+            moveState.right = true;
+            break;
+          case 'KeyE':
+          case 'Space':
+            if (targetedAnomaly) {
+              openAnomalyModal(targetedAnomaly);
+            }
+            break;
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        switch (e.code) {
+          case 'ArrowUp':
+          case 'KeyW':
+            moveState.forward = false;
+            break;
+          case 'ArrowDown':
+          case 'KeyS':
+            moveState.backward = false;
+            break;
+          case 'ArrowLeft':
+          case 'KeyA':
+            moveState.left = false;
+            break;
+          case 'ArrowRight':
+          case 'KeyD':
+            moveState.right = false;
+            break;
+        }
+      });
+
+      // --- CRUCETA TÁCTIL MÓVIL ---
+      bindTouchButton('touch-up', 'forward');
+      bindTouchButton('touch-down', 'backward');
+      bindTouchButton('touch-left', 'left');
+      bindTouchButton('touch-right', 'right');
+    }
+
+    function bindTouchButton(elementId, dirKey) {
+      const btn = document.getElementById(elementId);
+      if (!btn) return;
+
+      const setPressed = (val) => {
+        moveState[dirKey] = val;
+        if (val) {
+          btn.classList.add('pressed');
+        } else {
+          btn.classList.remove('pressed');
+        }
+      };
+
+      btn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setPressed(true);
+      }, { passive: false });
+
+      btn.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setPressed(false);
+      }, { passive: false });
+
+      btn.addEventListener('touchcancel', () => setPressed(false));
+      btn.addEventListener('mousedown', () => setPressed(true));
+      btn.addEventListener('mouseup', () => setPressed(false));
+      btn.addEventListener('mouseleave', () => setPressed(false));
+    }
+
+    // ==========================================
+    // 9. GIROSCOPIO MÓVIL (360° FÍSICO)
+    // ==========================================
+    async function enableGyroscope() {
+      const gyroLabel = document.getElementById('gyro-label');
+      try {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          const response = await DeviceOrientationEvent.requestPermission();
+          if (response !== 'granted') {
+            gyroLabel.textContent = 'Giroscopio: DENEGADO';
+            return false;
+          }
+        }
+        gyroAlphaOffset = null;
+        gyroEnabled = true;
+        window.addEventListener('deviceorientation', onDeviceOrientation, true);
+        gyroLabel.textContent = 'Giroscopio: ON';
+        return true;
+      } catch (err) {
+        console.warn('Error al activar giroscopio:', err);
+        gyroLabel.textContent = 'Giroscopio: N/D';
+        return false;
+      }
+    }
+
+    function disableGyroscope() {
+      gyroEnabled = false;
+      window.removeEventListener('deviceorientation', onDeviceOrientation, true);
+      document.getElementById('gyro-label').textContent = 'Giroscopio: OFF';
+    }
+
+    function onDeviceOrientation(event) {
+      if (event.alpha === null || event.beta === null || event.gamma === null) return;
+      deviceOrientationData.alpha = event.alpha;
+      deviceOrientationData.beta = event.beta;
+      deviceOrientationData.gamma = event.gamma;
+    }
+
+    function updateCameraFromGyro() {
+      if (!gyroEnabled || isModalOpen) return;
+      const { alpha, beta, gamma } = deviceOrientationData;
+      if (alpha === 0 && beta === 0 && gamma === 0) return;
+
+      const degToRad = Math.PI / 180;
+      const alphaRad = alpha * degToRad;
+      const betaRad = beta * degToRad;
+      const gammaRad = gamma * degToRad;
+
+      const screenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
+      const orientRad = screenAngle * degToRad;
+
+      const zee = new THREE.Vector3(0, 0, 1);
+      const euler = new THREE.Euler();
+      const q0 = new THREE.Quaternion();
+      const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 alrededor de X
+
+      euler.set(betaRad, alphaRad, -gammaRad, 'YXZ');
+      const targetQuat = new THREE.Quaternion().setFromEuler(euler);
+      targetQuat.multiply(q1);
+      targetQuat.multiply(q0.setFromAxisAngle(zee, -orientRad));
+
+      if (gyroAlphaOffset === null) {
+        const initEuler = new THREE.Euler().setFromQuaternion(targetQuat, 'YXZ');
+        gyroAlphaOffset = cameraEuler.y - initEuler.y;
+      }
+
+      const yawAdjust = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), gyroAlphaOffset);
+      targetQuat.premultiply(yawAdjust);
+
+      camera.quaternion.slerp(targetQuat, 0.25);
+      cameraEuler.setFromQuaternion(camera.quaternion, 'YXZ');
+    }
+
+    // ==========================================
+    // 10. COLISIONES CON EL LABERINTO Y MOVIMIENTO
+    // ==========================================
+    function canMoveTo(nextX, nextZ) {
+      const minCellX = Math.floor((nextX - PLAYER_RADIUS + CELL_SIZE / 2) / CELL_SIZE);
+      const maxCellX = Math.floor((nextX + PLAYER_RADIUS + CELL_SIZE / 2) / CELL_SIZE);
+      const minCellZ = Math.floor((nextZ - PLAYER_RADIUS + CELL_SIZE / 2) / CELL_SIZE);
+      const maxCellZ = Math.floor((nextZ + PLAYER_RADIUS + CELL_SIZE / 2) / CELL_SIZE);
+
+      for (let z = minCellZ; z <= maxCellZ; z++) {
+        for (let x = minCellX; x <= maxCellX; x++) {
+          if (z < 0 || z >= MAZE_GRID.length || x < 0 || x >= MAZE_GRID[0].length) {
+            return false;
+          }
+          if (MAZE_GRID[z][x] === 1) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    function updatePlayerMovement(delta) {
+      if (!hasStarted || isModalOpen || isCaught) return;
+
+      const speed = 3.8 * delta;
+      const forwardVec = new THREE.Vector3();
+      camera.getWorldDirection(forwardVec);
+      forwardVec.y = 0;
+      if (forwardVec.lengthSq() > 0.0001) {
+        forwardVec.normalize();
+      }
+
+      const rightVec = new THREE.Vector3();
+      rightVec.crossVectors(forwardVec, new THREE.Vector3(0, 1, 0)).normalize();
+
+      const moveDir = new THREE.Vector3(0, 0, 0);
+      if (moveState.forward) moveDir.add(forwardVec);
+      if (moveState.backward) moveDir.sub(forwardVec);
+      if (moveState.right) moveDir.add(rightVec);
+      if (moveState.left) moveDir.sub(rightVec);
+
+      if (moveDir.lengthSq() > 0) {
+        moveDir.normalize().multiplyScalar(speed);
+
+        // Deslizamiento suave contra paredes comprobando ejes por separado
+        const nextX = camera.position.x + moveDir.x;
+        const nextZ = camera.position.z + moveDir.z;
+
+        if (canMoveTo(nextX, camera.position.z)) {
+          camera.position.x = nextX;
+        }
+        if (canMoveTo(camera.position.x, nextZ)) {
+          camera.position.z = nextZ;
+        }
+
+        // Balanceo sutil de pasos al caminar
+        const walkBob = Math.sin(performance.now() * 0.009) * 0.045;
+        camera.position.y = PLAYER_HEIGHT + walkBob;
+      } else {
+        camera.position.y += (PLAYER_HEIGHT - camera.position.y) * 0.15;
+      }
+    }
+
+    // ==========================================
+    // 11. INTERACCIÓN Y CARTELES DE INFORMACIÓN
+    // ==========================================
+    function checkAnomalyTargeting() {
+      if (!hasStarted || isModalOpen || isCaught) return;
+
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const intersects = raycaster.intersectObjects(interactiveMeshes);
+
+      const crosshair = document.getElementById('crosshair');
+      const prompt = document.getElementById('interact-prompt');
+      const promptText = document.getElementById('interact-prompt-text');
+
+      if (intersects.length > 0) {
+        const hitData = intersects[0].object.userData.anomalyData;
+        if (!targetedAnomaly || targetedAnomaly.id !== hitData.id) {
+          targetedAnomaly = hitData;
+          crosshair.classList.add('active');
+          prompt.classList.remove('hidden');
+          promptText.textContent = isMobileDevice
+            ? `Tocar para leer: ${hitData.title}`
+            : `[CLIC / E] ${hitData.title}`;
+        }
+      } else if (targetedAnomaly) {
+        targetedAnomaly = null;
+        crosshair.classList.remove('active');
+        prompt.classList.add('hidden');
+      }
+    }
+
+    function openAnomalyModal(anomaly) {
+      if (!anomaly) return;
+      isModalOpen = true;
+
+      // Detener movimiento y liberar puntero si estaba bloqueado
+      moveState.forward = moveState.backward = moveState.left = moveState.right = false;
+      if (document.pointerLockElement) {
+        document.exitPointerLock();
+      }
+
+      // Registrar descubrimiento
+      const isNew = !discoveredSet.has(anomaly.id);
+      discoveredSet.add(anomaly.id);
+      document.getElementById('discovered-count').textContent = discoveredSet.size;
+      if (isNew) {
+        playDiscoveryChime();
+      }
+
+      // Rellenar cartel modal
+      document.getElementById('modal-code').textContent = anomaly.code;
+      document.getElementById('modal-icon').textContent = anomaly.icon;
+      document.getElementById('modal-title').textContent = anomaly.title;
+      document.getElementById('modal-location').textContent = anomaly.location;
+      document.getElementById('modal-progress-tag').textContent = `${discoveredSet.size} / ${ANOMALIES_DATA.length} DESCUBIERTAS`;
+
+      const descContainer = document.getElementById('modal-description');
+      descContainer.innerHTML = anomaly.description
+        .map(p => `<p>${p}</p>`)
+        .join('');
+
+      document.getElementById('interact-prompt').classList.add('hidden');
+      document.getElementById('info-modal').classList.remove('hidden');
+    }
+
+    function closeAnomalyModal() {
+      isModalOpen = false;
+      document.getElementById('info-modal').classList.add('hidden');
+
+      if (!isMobileDevice && renderer && renderer.domElement) {
+        try {
+          renderer.domElement.requestPointerLock();
+        } catch (e) {}
+      }
+    }
+
+    // ==========================================
+    // 12. BUCLE PRINCIPAL DE ANIMACIÓN
+    // ==========================================
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const delta = Math.min(clock.getDelta(), 0.1);
+      const elapsed = clock.getElapsedTime();
+
+      // Actualizar giroscopio si está activo en móvil
+      if (gyroEnabled) {
+        updateCameraFromGyro();
+      }
+
+      // Actualizar movimiento y colisiones
+      updatePlayerMovement(delta);
+
+      // Actualizar IA, navegación, jumpscares y animaciones GSAP de la entidad esquelética
+      updateStalkerAI(delta);
+      updateStalkerArticulation(delta);
+
+      // Aplicar colores interpolados por GSAP (Morado <-> Rojo)
+      applyThemeColorsToScene();
+
+      // Comprobar si el jugador mira hacia alguna anomalía
+      checkAnomalyTargeting();
+
+      // Animar anomalías flotantes
+      interactiveMeshes.forEach((hitbox) => {
+        const group = hitbox.userData.parentGroup;
+        const { coreMesh, auraMesh, floorRing, baseY, phase } = group.userData;
+
+        group.position.y = baseY + Math.sin(elapsed * 2.2 + phase) * 0.12;
+        coreMesh.rotation.y += delta * 1.1;
+        coreMesh.rotation.x = Math.sin(elapsed * 1.5 + phase) * 0.25;
+        auraMesh.rotation.y -= delta * 0.6;
+        auraMesh.rotation.z += delta * 0.4;
+        floorRing.scale.setScalar(1 + Math.sin(elapsed * 3 + phase) * 0.08);
+      });
+
+      // Efecto de parpadeo (flicker) y color dinámico en tubos fluorescentes
+      flickeringLights.forEach((item) => {
+        item.light.color.setRGB(themeState.lightR, themeState.lightG, themeState.lightB);
+        if (item.flicker) {
+          const noise = Math.sin(elapsed * 23 + item.phase) * Math.cos(elapsed * 41);
+          if (noise > 0.86) {
+            item.light.intensity = 0.25;
+            item.panel.material.color.setRGB(themeState.dimPanelR, themeState.dimPanelG, themeState.dimPanelB);
+          } else {
+            item.light.intensity = item.baseIntensity;
+            item.panel.material.color.setRGB(themeState.panelR, themeState.panelG, themeState.panelB);
+          }
+        } else {
+          item.light.intensity = item.baseIntensity;
+          item.panel.material.color.setRGB(themeState.panelR, themeState.panelG, themeState.panelB);
+        }
+      });
+
+      renderer.render(scene, camera);
+    }
+
+    function onWindowResize() {
+      if (!camera || !renderer) return;
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // ==========================================
+    // 13. EVENTOS DE INTERFAZ Y ARRANQUE
+    // ==========================================
+    window.onload = function () {
+      initScene();
+      setupControls();
+      animate();
+
+      // Botón iniciar experiencia
+      document.getElementById('btn-start').addEventListener('click', async () => {
+        hasStarted = true;
+        document.getElementById('start-screen').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('crosshair').classList.remove('hidden');
+
+        // Audio opcional marcado en inicio
+        const wantAudio = document.getElementById('start-audio-checkbox').checked;
+        if (wantAudio) {
+          toggleAudio(true);
+        }
+
+        // Configurar interfaz según dispositivo (Móvil vs PC)
+        if (isMobileDevice) {
+          document.getElementById('mobile-controls').classList.remove('hidden');
+          document.getElementById('btn-gyro').classList.remove('hidden');
+          await enableGyroscope();
+        } else {
+          document.getElementById('pointer-lock-hint').classList.remove('hidden');
+          try {
+            renderer.domElement.requestPointerLock();
+          } catch (e) {}
+        }
+      });
+
+      // Botón alternar giroscopio
+      document.getElementById('btn-gyro').addEventListener('click', async () => {
+        if (gyroEnabled) {
+          disableGyroscope();
+        } else {
+          await enableGyroscope();
+        }
+      });
+
+      // Botón alternar sonido
+      document.getElementById('btn-audio').addEventListener('click', () => {
+        toggleAudio();
+      });
+
+      // Botón ayuda (reabre pantalla de instrucciones)
+      document.getElementById('btn-help').addEventListener('click', () => {
+        if (document.pointerLockElement) {
+          document.exitPointerLock();
+        }
+        document.getElementById('start-screen').classList.remove('hidden');
+        document.getElementById('btn-start').textContent = 'VOLVER AL LABERINTO';
+      });
+
+      // Botón flotante de inspección
+      document.getElementById('btn-interact-action').addEventListener('click', () => {
+        if (targetedAnomaly) {
+          openAnomalyModal(targetedAnomaly);
+        }
+      });
+
+      // Cerrar cartel modal
+      document.getElementById('btn-close-modal').addEventListener('click', closeAnomalyModal);
+      document.getElementById('btn-close-modal-x').addEventListener('click', closeAnomalyModal);
+
+      // Botón reintentar tras ser atrapado
+      document.getElementById('btn-restart').addEventListener('click', restartExpedition);
+    };
+  </script>
+</body>
+</html>
